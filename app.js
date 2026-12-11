@@ -338,9 +338,9 @@
         </div>
         <div class="sa-inner sa-where">
           <h3 class="footnoteSemibold">Куда влито</h3>
-          <p class="captionSm sa-muted">Задач с влитым MR по репозиторию и ветке. Задача с несколькими MR учтена в каждой ветке.</p>
+          <p class="captionSm sa-muted">Где код задач. tradernet — по коммитам, самая дальняя ветка (prod → RC → develop); «без MR» — код есть, своего MR у задачи нет. Приложения — по своим влитым MR, задача с несколькими MR учтена в каждой ветке.</p>
           <ul class="sa-where__list">${targetList.length ? targetList.map(function (k) {
-            var br = k.split(' → ')[1] || '';
+            var br = (k.split(' → ')[1] || '').replace(' (без MR)', '');
             var hint = br === 'develop' || br === 'main' ? 'основная ветка' : br === 'release-candidate' ? 'RC' : br === 'prod' ? 'прод' : br.indexOf('release') === 0 ? 'релизная ветка' : '';
             return html`<li key=${k}><span class="footnote">${k}</span>${hint ? html`<span class="captionSm sa-muted"> · ${hint}</span>` : null}<b class="sa-num">${targets[k]}</b></li>`;
           }) : html`<li class="footnote sa-muted">Влитых MR нет</li>`}</ul>
@@ -351,7 +351,7 @@
         <ul class="sa-tasklist">${ready.map(function (t) { return taskLine(t); })}</ul></details>
       <details class="sa-inner sa-details"><summary class="footnoteSemibold">Влито за 7 дней — ${recent.length}</summary>
         <ul class="sa-tasklist">${recent.map(function (t) { return taskLine(t, 'влито ' + fmtShort(t.mrMergedAt)); })}</ul></details>
-      <p class="captionSm sa-muted sa-note">«Влито» — у задачи есть влитый MR, связанный с ней в GitLab (MR упоминает задачу, в том числе общие MR приложений). «Ревью» — есть открытый MR; «можно вливать» — все открытые MR не черновики и GitLab не видит препятствий. Не в счёте: ${out.closedNoMr} закрытых без MR, ${out.design} дизайн, ${out.blocked} blocked.</p>
+      <p class="captionSm sa-muted sa-note">MR задачи — только её собственный: номер задачи в названии ветки или в заголовке MR; релизные MR и cherry-pick не считаются. «Влито» — свой MR влит или коммиты с номером задачи есть в ветках tradernet («без MR»). «Куда влито» для tradernet — самая дальняя ветка с кодом по коммитам (prod → release-candidate → develop). «Ревью» — есть открытый свой MR; «можно вливать» — все такие MR не черновики и GitLab не видит препятствий. Код iOS и Android в SDK чата (aldo-ios / aldo-android) пока не виден. Не в счёте: ${out.closedNoMr} закрытых без MR, ${out.design} дизайн, ${out.blocked} blocked.</p>
       </${Collapsible}>
     </section>`;
   }
@@ -504,7 +504,7 @@
         var m = MR[t.mr];
         if (!m) return html`<span class="sa-empty">—</span>`;
         var link = String(t.mrLinks || '').split(' ')[0];
-        var b = html`<${F.Badge} size="sm" type=${isReady(t) ? 'brandNeutral' : m[1]} title=${t.mrTarget || ''}>${isReady(t) ? 'можно влить' : m[0]}</${F.Badge}>`;
+        var b = html`<${F.Badge} size="sm" type=${isReady(t) ? 'brandNeutral' : m[1]} title=${t.mrTarget || ''}>${isReady(t) ? 'можно влить' : (t.mr === 'merged' && !t.mrLinks ? 'влито без MR' : m[0])}</${F.Badge}>`;
         return link ? html`<a href=${link} target="_blank" rel="noopener" class="sa-badgelink">${b}</a>` : b;
       } },
       { key: 'paris', title: 'PARIS', width: 86, render: function (t) { return isTrue(t.paris) ? html`<${F.Badge} size="sm" type="brand">PARIS2027</${F.Badge}>` : html`<span class="sa-empty">—</span>`; } },
