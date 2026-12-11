@@ -1,0 +1,6 @@
+// URL веб-приложения Apps Script (Deploy → Web app → …/exec). Не секрет: без логина и пароля он ничего не отдаёт.
+window.SUPERAPP_CONFIG = {
+  api: '',
+  sheetUrl: 'https://docs.google.com/spreadsheets/d/1HtdqkmNAPEv_PgPP8t3wRXrGCI0ARP5By2IVsICmETM/edit',
+  rootEpicUrl: 'https://gitlab.ffintech.com/groups/tn/-/work_items/451'
+};
