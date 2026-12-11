@@ -95,6 +95,20 @@
   }
 
   // ---------- мелкие компоненты ----------
+  function Collapsible(props) {
+    var k = 'sa-open-' + props.id;
+    var _o = useState(localStorage.getItem(k) !== '0'), open = _o[0], setOpen = _o[1];
+    function toggle() { localStorage.setItem(k, open ? '0' : '1'); setOpen(!open); }
+    return html`<div class=${'sa-card sa-collapse ' + (open ? 'is-open' : '') + ' ' + (props.className || '')}>
+      <button type="button" class="sa-collapse__head" aria-expanded=${open} onClick=${toggle}>
+        <span class="h4">${props.title}</span>
+        ${props.summary ? html`<span class="footnote sa-muted sa-collapse__sum">${props.summary}</span>` : null}
+        <span class="sa-collapse__chev"><${F.Icon} name="chevronDown" size=${20} /></span>
+      </button>
+      ${open ? html`<div class="sa-collapse__body">${props.children}</div>` : null}
+    </div>`;
+  }
+
   function StackBar(props) {
     var c = props.c, total = c.total || 1;
     return html`<div class="sa-bar ${props.thin ? 'sa-bar--thin' : ''}" role="img"
@@ -234,11 +248,10 @@
         </button>
       </div>
 
-      <div class="sa-card sa-platforms">
-        <h2 class="h4">По платформам</h2>
+      <${Collapsible} id="platforms" title="Статус по платформам" summary=${(platforms.length - 1) + ' платформ'}>
         <${F.Table} columns=${cols} rows=${platforms} hover=${false} aria-label="Статус по платформам" />
         <p class="captionSm sa-muted sa-note">${base ? 'Мелкие цифры — изменение с ' + fmtShort(base.date) + '. ' : ''}Платформа — из заголовка задачи и лейблов; «TN (бэк + веб)» — задачи tradernet без платформы в заголовке. «Можно тестировать» — лейбл now on RC / now on PROD у незакрытой задачи.</p>
-      </div>
+      </${Collapsible}>
     </section>`;
   }
 
@@ -318,13 +331,13 @@
       <${MrBar} c=${c} />
       <div class="sa-legend">${MR_PARTS.map(function (b) { return html`<span key=${b.key} class="sa-legend__item"><i style=${{ background: b.color }}></i>${b.label}</span>`; })}</div>
 
+      <${Collapsible} id="merged" title="Влито по платформам и куда" summary=${'можно вливать ' + ready.length + ' · за 7 дней ' + recent.length}>
       <div class="sa-merged__grid">
-        <div class="sa-card sa-platforms">
-          <h3 class="h4">Влито по платформам</h3>
+        <div class="sa-inner">
           <${F.Table} columns=${cols} rows=${platforms} hover=${false} aria-label="Влито по платформам" />
         </div>
-        <div class="sa-card sa-where">
-          <h3 class="h4">Куда влито</h3>
+        <div class="sa-inner sa-where">
+          <h3 class="footnoteSemibold">Куда влито</h3>
           <p class="captionSm sa-muted">Задач с влитым MR по репозиторию и ветке. Задача с несколькими MR учтена в каждой ветке.</p>
           <ul class="sa-where__list">${targetList.length ? targetList.map(function (k) {
             var br = k.split(' → ')[1] || '';
@@ -334,11 +347,12 @@
         </div>
       </div>
 
-      <details class="sa-card sa-details"><summary class="footnoteSemibold">Можно вливать — ${ready.length}</summary>
+      <details class="sa-inner sa-details"><summary class="footnoteSemibold">Можно вливать — ${ready.length}</summary>
         <ul class="sa-tasklist">${ready.map(function (t) { return taskLine(t); })}</ul></details>
-      <details class="sa-card sa-details"><summary class="footnoteSemibold">Влито за 7 дней — ${recent.length}</summary>
+      <details class="sa-inner sa-details"><summary class="footnoteSemibold">Влито за 7 дней — ${recent.length}</summary>
         <ul class="sa-tasklist">${recent.map(function (t) { return taskLine(t, 'влито ' + fmtShort(t.mrMergedAt)); })}</ul></details>
       <p class="captionSm sa-muted sa-note">«Влито» — у задачи есть влитый MR, связанный с ней в GitLab (MR упоминает задачу, в том числе общие MR приложений). «Ревью» — есть открытый MR; «можно вливать» — все открытые MR не черновики и GitLab не видит препятствий. Не в счёте: ${out.closedNoMr} закрытых без MR, ${out.design} дизайн, ${out.blocked} blocked.</p>
+      </${Collapsible}>
     </section>`;
   }
 
@@ -395,6 +409,12 @@
   // ---------- таблица задач ----------
   var ALL = 'Все';
   function opts(list) { return [ALL].concat(list); }
+  function splitNames(v) { return String(v || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
+  function uniqNames(tasks, key) {
+    var s = {};
+    tasks.forEach(function (t) { splitNames(t[key]).forEach(function (n) { s[n] = 1; }); });
+    return Object.keys(s).sort(function (a, b) { return a.localeCompare(b, 'ru'); });
+  }
   function uniq(tasks, key) {
     var s = {};
     tasks.forEach(function (t) { if (t[key]) s[t[key]] = 1; });
@@ -415,13 +435,16 @@
     var filtered = useMemo(function () {
       var q = f.q.trim().toLowerCase();
       var out = tasks.filter(function (t) {
-        if (q && (t.key + ' ' + t.title + ' ' + t.author + ' ' + t.labels).toLowerCase().indexOf(q) < 0) return false;
+        if (q && (t.key + ' ' + t.title + ' ' + t.author + ' ' + (t.dev || '') + ' ' + (t.qa || '') + ' ' + t.labels).toLowerCase().indexOf(q) < 0) return false;
         if (f.status !== ALL && t.status !== f.status) return false;
         if (f.type !== ALL && t.type !== f.type) return false;
         if (f.platform !== ALL && t.platform !== f.platform) return false;
         if (f.env !== ALL && (t.env || '—') !== f.env) return false;
         if (f.test !== ALL && (t.test || '—') !== f.test) return false;
         if (f.epic !== ALL && t.epic !== f.epic) return false;
+        if (f.author !== ALL && t.author !== f.author) return false;
+        if (f.qa !== ALL && splitNames(t.qa).indexOf(f.qa) < 0) return false;
+        if (f.dev !== ALL && splitNames(t.dev).indexOf(f.dev) < 0) return false;
         if (f.mr !== ALL && (f.mr === 'можно вливать' ? !isReady(t) : (MR[t.mr] || [])[0] !== f.mr)) return false;
         if (f.bucket && t.bucket !== f.bucket) return false;
         if (f.paris && !isTrue(t.paris)) return false;
@@ -464,6 +487,7 @@
         return html`<div class="sa-titlecell">
           <a class="sa-link footnote" href=${t.url} target="_blank" rel="noopener">${t.title}</a>
           <div class="captionSm sa-muted">${t.platform}${t.stage ? ' · ' + t.stage : ''} · ${t.epic}</div>
+          ${t.dev || t.qa ? html`<div class="captionSm sa-muted">${t.dev ? 'Dev: ' + t.dev : ''}${t.dev && t.qa ? ' · ' : ''}${t.qa ? 'QA: ' + t.qa : ''}</div>` : null}
         </div>`;
       } }, sorter('title')),
       Object.assign({ key: 'type', title: 'Тип', width: 90, render: function (t) { return badge(TYPE, t.type); } }, sorter('type')),
@@ -503,7 +527,7 @@
     return html`<section class="sa-card sa-tasks" id="tasks">
       <div class="sa-tasks__head">
         <h2 class="h4">Задачи <span class="sa-muted">${filtered.length} из ${tasks.length}</span></h2>
-        <div class="sa-search"><${F.Input} size="sm" iconLeft="search" placeholder="Номер, название, автор, лейбл" value=${f.q} onChange=${function (e) { setF(Object.assign({}, f, { q: e.target.value })); }} /></div>
+        <div class="sa-search"><${F.Input} size="sm" iconLeft="search" placeholder="Номер, название, человек, лейбл" value=${f.q} onChange=${function (e) { setF(Object.assign({}, f, { q: e.target.value })); }} /></div>
       </div>
       <div class="sa-filters">
         ${sel('status', 'Статус', ['done', 'todo', 'blocked'])}
@@ -513,6 +537,9 @@
         ${sel('test', 'Тест', ['skip_qa', 'testing', 'протестировано', '—'])}
         ${sel('epic', 'Эпик', uniq(tasks, 'epic'))}
         ${sel('mr', 'MR', ['влито', 'ревью', 'можно вливать', 'нет MR'])}
+        ${sel('author', 'Автор', uniqNames(tasks, 'author'))}
+        ${sel('qa', 'QA', uniqNames(tasks, 'qa'))}
+        ${sel('dev', 'Разработчик', uniqNames(tasks, 'dev'))}
       </div>
       <div class="sa-chips">
         ${chip('canTest', 'Можно тестировать')}
@@ -531,7 +558,7 @@
   }
 
   // ---------- приложение ----------
-  var EMPTY_F = { q: '', status: ALL, type: ALL, platform: ALL, env: ALL, test: ALL, epic: ALL, mr: ALL, bucket: '', paris: false, canTest: false, hideDone: false };
+  var EMPTY_F = { q: '', status: ALL, type: ALL, platform: ALL, env: ALL, test: ALL, epic: ALL, mr: ALL, author: ALL, qa: ALL, dev: ALL, bucket: '', paris: false, canTest: false, hideDone: false };
 
   function App() {
     var saved = null;
