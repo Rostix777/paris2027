@@ -262,7 +262,7 @@
     var c = { total: scope.length, merged: 0, review: 0, none: 0, ready: 0 };
     scope.forEach(function (t) { c[t.mr] = (c[t.mr] || 0) + 1; if (isReady(t)) c.ready++; });
     var out = {
-      closedNoMr: tasks.filter(function (t) { return t.state === 'closed' && t.mr === 'none' && t.type !== 'дизайн'; }).length,
+      closedNoMr: tasks.filter(function (t) { return t.state === 'closed' && t.mr === 'none' && t.type !== 'дизайн' && t.status !== 'blocked'; }).length,
       design: tasks.filter(function (t) { return t.type === 'дизайн'; }).length,
       blocked: tasks.filter(function (t) { return t.status === 'blocked'; }).length
     };
