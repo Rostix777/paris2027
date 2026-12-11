@@ -22,6 +22,12 @@
   var TYPE = { 'навык': 'brandNeutral', 'ядро': 'systemNeutral', 'баг': 'dangerNeutral', 'дизайн': 'alertNeutral' };
   var ENV = { PROD: 'success', RC: 'system', Dev: 'alertNeutral' };
   var TEST = { 'протестировано': 'successNeutral', testing: 'systemNeutral', skip_qa: 'neutral' };
+  var MR = { merged: ['влито', 'success'], review: ['ревью', 'system'], none: ['нет MR', 'neutral'] };
+  var MR_PARTS = [
+    { key: 'merged', label: 'Влито', color: 'var(--baseGreen)' },
+    { key: 'review', label: 'MR на ревью', color: 'var(--baseBlue)' },
+    { key: 'none', label: 'MR нет', color: 'var(--textTertiary)' }
+  ];
   var CHECKS = [['ios', 'iOS'], ['android', 'Android'], ['web', 'Web'], ['mobweb', 'MobWeb']];
   var PLATFORM_ORDER = ['Бэкенд', 'TN (бэк + веб)', 'Веб', 'Мобильный веб', 'iOS', 'Android', 'Приложение', 'Дизайн', 'Прочее'];
 
@@ -42,7 +48,9 @@
       return fetch('mock/tasks.json').then(function (r) { return r.json(); }).then(function (d) {
         var tasks = d.rows.map(function (r) { return Object.assign({ ios: false, android: false, web: false, mobweb: false, widget: r.widgetAuto }, r); });
         var past = JSON.parse(JSON.stringify(d.snapshot));
-        Object.keys(past).forEach(function (k) { if (past[k].done) past[k].done = Math.max(0, past[k].done - 9); });
+        Object.keys(past).forEach(function (e) { Object.keys(past[e]).forEach(function (k) {
+          var g = past[e][k]; if (g.done) g.done = Math.max(0, g.done - 9); if (g.mr_merged) { g.mr_merged -= 5; g.mr_review = (g.mr_review || 0) + 5; }
+        }); });
         mockState = { ok: true, tasks: tasks, comments: [{ time: new Date().toISOString(), key: tasks[0].key, author: 'Мок', text: 'Тестовый комментарий' }],
           history: [{ date: '2026-12-04', data: past }, { date: '2026-12-11', data: d.snapshot }],
           meta: { last_sync: new Date().toISOString(), root_epic: 451, epics: JSON.stringify(d.epics), total: tasks.length } };
@@ -69,7 +77,14 @@
     rows.forEach(function (r) { c[r.bucket] = (c[r.bucket] || 0) + 1; });
     return c;
   }
-  function sumSnap(s) { var t = 0; Object.keys(s || {}).forEach(function (k) { t += s[k]; }); return t; }
+  function sumSnap(s) { var t = 0; BUCKETS.forEach(function (b) { t += (s && s[b.key]) || 0; }); return t; }
+  function sumMr(s) { var t = 0; MR_PARTS.forEach(function (b) { t += (s && s['mr_' + b.key]) || 0; }); return t; }
+  function epicUrl(iid) { return 'https://gitlab.ffintech.com/groups/tn/-/work_items/' + iid; }
+  function epicIid(t) { var m = /^&(\d+)/.exec(t.epic || ''); return m ? +m[1] : 0; }
+  function parseEpics(meta) { try { return JSON.parse(meta.epics || '[]'); } catch (e) { return []; } }
+  function inCodeScope(t) { return t.type !== 'дизайн' && t.status !== 'blocked' && !(t.state === 'closed' && t.mr === 'none'); }
+  function isReady(t) { return t.mr === 'review' && isTrue(t.mrReady); }
+  function daysAgo(n) { var d = new Date(Date.now() - n * 864e5); return d.toISOString().slice(0, 10); }
 
   // Снимок для сравнения: самый свежий, сделанный ≥ 6 дней назад (иначе самый ранний)
   function baseline(history) {
@@ -144,8 +159,7 @@
     var paris = tasks.filter(function (t) { return isTrue(t.paris); });
     var pc = count(paris);
     var bugs = tasks.filter(function (t) { return t.type === 'баг' && t.status !== 'done'; }).length;
-    var epics = [];
-    try { epics = JSON.parse(meta.epics || '[]'); } catch (e) { /* ignore */ }
+    var ep = props.epic;
 
     var platforms = useMemo(function () {
       var by = {};
@@ -185,9 +199,9 @@
     var canTest = tasks.filter(function (t) { return t.bucket === 'test' && t.test !== 'протестировано' && t.test !== 'skip_qa'; }).length;
 
     return html`<section class="sa-overview">
-      <div class="sa-eyebrow">AI SUPERAPP · ЭПИК <a href=${CFG.rootEpicUrl} target="_blank" rel="noopener">TN&451</a>${epics.length > 1 ? ' С ' + (epics.length - 1) + ' ПОДЭПИКАМИ' : ''} · ${fmtDate(meta.last_sync)} (КИПР)</div>
+      <div class="sa-eyebrow">AI SUPERAPP · ЭПИК <a href=${epicUrl(ep.iid)} target="_blank" rel="noopener">TN&${ep.iid}</a> «${ep.title}»${ep.subs ? ' С ' + ep.subs + ' ПОДЭПИКАМИ' : ''} · ${fmtDate(meta.last_sync)} (КИПР)</div>
       <h1 class="h1 sa-title">Статус разработки: ${pct(c.done, c.total)}% задач готово</h1>
-      <p class="body sa-lead">В эпике <b>${c.total}</b> задач:
+      <p class="body sa-lead">${c.total ? '' : 'В этом эпике пока нет задач. '}В эпике <b>${c.total}</b> задач:
         ${' '}<span class="sa-c-done sa-strong">${c.done} готово</span> (${pct(c.done, c.total)}%),
         ${' '}<span class="sa-c-test sa-strong">${c.test} можно тестировать</span> (${pct(c.test, c.total)}%),
         ${' '}<span class="sa-c-dev sa-strong">${c.dev} в разработке</span> (${pct(c.dev, c.total)}%),
@@ -226,6 +240,113 @@
         <p class="captionSm sa-muted sa-note">${base ? 'Мелкие цифры — изменение с ' + fmtShort(base.date) + '. ' : ''}Платформа — из заголовка задачи и лейблов; «TN (бэк + веб)» — задачи tradernet без платформы в заголовке. «Можно тестировать» — лейбл now on RC / now on PROD у незакрытой задачи.</p>
       </div>
     </section>`;
+  }
+
+  // ---------- влито в код (по MR) ----------
+  function Merged(props) {
+    var tasks = props.tasks, base = props.base;
+    var scope = tasks.filter(inCodeScope);
+    var c = { total: scope.length, merged: 0, review: 0, none: 0, ready: 0 };
+    scope.forEach(function (t) { c[t.mr] = (c[t.mr] || 0) + 1; if (isReady(t)) c.ready++; });
+    var out = {
+      closedNoMr: tasks.filter(function (t) { return t.state === 'closed' && t.mr === 'none' && t.type !== 'дизайн'; }).length,
+      design: tasks.filter(function (t) { return t.type === 'дизайн'; }).length,
+      blocked: tasks.filter(function (t) { return t.status === 'blocked'; }).length
+    };
+    var bs = base && base.data && base.data['Всего'];
+    var week = daysAgo(7);
+    var recent = scope.filter(function (t) { return t.mr === 'merged' && t.mrMergedAt >= week; })
+      .sort(function (a, b) { return a.mrMergedAt < b.mrMergedAt ? 1 : -1; });
+    var ready = scope.filter(isReady);
+    var targets = {};
+    scope.forEach(function (t) {
+      if (t.mr !== 'merged' || !t.mrTarget) return;
+      String(t.mrTarget).split('; ').forEach(function (x) { targets[x] = (targets[x] || 0) + 1; });
+    });
+    var targetList = Object.keys(targets).sort(function (a, b) { return targets[b] - targets[a]; });
+
+    var platforms = useMemo(function () {
+      var by = {};
+      scope.forEach(function (t) { (by[t.platform] = by[t.platform] || []).push(t); });
+      var keys = Object.keys(by).sort(function (a, b) {
+        var ia = PLATFORM_ORDER.indexOf(a), ib = PLATFORM_ORDER.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      function cnt(list, name, total) {
+        var o = { id: name, name: name, total: list.length, merged: 0, review: 0, none: 0, ready: 0, total_: total };
+        list.forEach(function (t) { o[t.mr]++; if (isReady(t)) o.ready++; });
+        return o;
+      }
+      var rows = keys.map(function (k) { return cnt(by[k], k); });
+      rows.push(cnt(scope, 'Всего', true));
+      return rows;
+    }, [tasks]);
+
+    function d(name, key) {
+      var s = base && base.data && base.data[name];
+      if (!s || !sumMr(s)) return null;
+      var cur = platforms.filter(function (p) { return p.name === name; })[0];
+      if (!cur) return null;
+      return key === 'total' ? cur.total - sumMr(s) : (cur[key] || 0) - (s['mr_' + key] || 0);
+    }
+    function num(key, cls) {
+      return function (row) {
+        return html`<span class=${'sa-num ' + (cls || '') + (row.total_ ? ' sa-strong' : '')}>${row[key] || 0}${key === 'ready' ? null : html`<${Delta} d=${d(row.name, key)} />`}</span>`;
+      };
+    }
+    var cols = [
+      { key: 'name', title: 'Платформа', render: function (r) { return html`<span class=${r.total_ ? 'sa-strong' : ''}>${r.name}</span>`; } },
+      { key: 'total', title: 'Задач', align: 'right', render: num('total') },
+      { key: 'merged', title: 'Влито', align: 'right', render: num('merged', 'sa-c-done') },
+      { key: 'review', title: 'Ревью', align: 'right', render: num('review', 'sa-c-test') },
+      { key: 'ready', title: 'Можно вливать', align: 'right', render: num('ready') },
+      { key: 'none', title: 'Нет MR', align: 'right', render: num('none', 'sa-c-todo') },
+      { key: 'bar', title: '', width: '30%', render: function (r) { return html`<div class="sa-barcell"><${MrBar} c=${r} thin /></div>`; } }
+    ];
+    function taskLine(t, extra) {
+      return html`<li key=${t.key}><a class="sa-link footnote" href=${t.url} target="_blank" rel="noopener">${t.title}</a>
+        <span class="captionSm sa-muted">${t.key} · ${t.platform}${extra ? ' · ' + extra : ''}</span></li>`;
+    }
+
+    return html`<section class="sa-merged">
+      <h2 class="h2">Влито в код: ${pct(c.merged, c.total)}% задач${c.ready ? ', у ' + c.ready + ' MR можно вливать' : ''}</h2>
+      <p class="body sa-lead2">В счёте <b>${c.total}</b> задач: <span class="sa-c-done sa-strong">${c.merged} влито</span> (${pct(c.merged, c.total)}%),
+        ${' '}<span class="sa-c-test sa-strong">${c.review} на ревью</span> (${pct(c.review, c.total)}%), из них <b>${c.ready}</b> можно вливать,
+        ${' '}<span class="sa-c-todo sa-strong">${c.none} без MR</span> (${pct(c.none, c.total)}%).
+        ${bs && sumMr(bs) ? html` ${fmtShort(base.date)} было ${pct(bs.mr_merged || 0, sumMr(bs))}% (${bs.mr_merged || 0} из ${sumMr(bs)}).` : null}
+        ${' '}За 7 дней влито <b>${recent.length}</b>.</p>
+      <${MrBar} c=${c} />
+      <div class="sa-legend">${MR_PARTS.map(function (b) { return html`<span key=${b.key} class="sa-legend__item"><i style=${{ background: b.color }}></i>${b.label}</span>`; })}</div>
+
+      <div class="sa-merged__grid">
+        <div class="sa-card sa-platforms">
+          <h3 class="h4">Влито по платформам</h3>
+          <${F.Table} columns=${cols} rows=${platforms} hover=${false} aria-label="Влито по платформам" />
+        </div>
+        <div class="sa-card sa-where">
+          <h3 class="h4">Куда влито</h3>
+          <p class="captionSm sa-muted">Задач с влитым MR по репозиторию и ветке. Задача с несколькими MR учтена в каждой ветке.</p>
+          <ul class="sa-where__list">${targetList.length ? targetList.map(function (k) {
+            var br = k.split(' → ')[1] || '';
+            var hint = br === 'develop' || br === 'main' ? 'основная ветка' : br === 'release-candidate' ? 'RC' : br === 'prod' ? 'прод' : br.indexOf('release') === 0 ? 'релизная ветка' : '';
+            return html`<li key=${k}><span class="footnote">${k}</span>${hint ? html`<span class="captionSm sa-muted"> · ${hint}</span>` : null}<b class="sa-num">${targets[k]}</b></li>`;
+          }) : html`<li class="footnote sa-muted">Влитых MR нет</li>`}</ul>
+        </div>
+      </div>
+
+      <details class="sa-card sa-details"><summary class="footnoteSemibold">Можно вливать — ${ready.length}</summary>
+        <ul class="sa-tasklist">${ready.map(function (t) { return taskLine(t); })}</ul></details>
+      <details class="sa-card sa-details"><summary class="footnoteSemibold">Влито за 7 дней — ${recent.length}</summary>
+        <ul class="sa-tasklist">${recent.map(function (t) { return taskLine(t, 'влито ' + fmtShort(t.mrMergedAt)); })}</ul></details>
+      <p class="captionSm sa-muted sa-note">«Влито» — у задачи есть влитый MR, связанный с ней в GitLab (MR упоминает задачу, в том числе общие MR приложений). «Ревью» — есть открытый MR; «можно вливать» — все открытые MR не черновики и GitLab не видит препятствий. Не в счёте: ${out.closedNoMr} закрытых без MR, ${out.design} дизайн, ${out.blocked} blocked.</p>
+    </section>`;
+  }
+
+  function MrBar(props) {
+    var c = props.c, total = (c.merged || 0) + (c.review || 0) + (c.none || 0) || 1;
+    return html`<div class="sa-bar ${props.thin ? 'sa-bar--thin' : ''}" role="img" aria-label=${MR_PARTS.map(function (b) { return b.label + ' ' + (c[b.key] || 0); }).join(', ')}>
+      ${MR_PARTS.map(function (b) { var v = c[b.key] || 0; return v ? html`<span key=${b.key} style=${{ width: (v * 100 / total) + '%', background: b.color }} title=${b.label + ': ' + v}></span>` : null; })}
+    </div>`;
   }
 
   // ---------- комментарии ----------
@@ -301,6 +422,7 @@
         if (f.env !== ALL && (t.env || '—') !== f.env) return false;
         if (f.test !== ALL && (t.test || '—') !== f.test) return false;
         if (f.epic !== ALL && t.epic !== f.epic) return false;
+        if (f.mr !== ALL && (f.mr === 'можно вливать' ? !isReady(t) : (MR[t.mr] || [])[0] !== f.mr)) return false;
         if (f.bucket && t.bucket !== f.bucket) return false;
         if (f.paris && !isTrue(t.paris)) return false;
         if (f.canTest && !(t.bucket === 'test' && t.test !== 'протестировано' && t.test !== 'skip_qa')) return false;
@@ -354,6 +476,13 @@
           return html`<${F.Checkbox} key=${c[0]} checked=${isTrue(t[c[0]])} onChange=${function (v) { props.onCheck(t, c[0], v); }}>${c[1]}</${F.Checkbox}>`;
         })}</div>`;
       } },
+      { key: 'mr', title: 'MR', width: 110, render: function (t) {
+        var m = MR[t.mr];
+        if (!m) return html`<span class="sa-empty">—</span>`;
+        var link = String(t.mrLinks || '').split(' ')[0];
+        var b = html`<${F.Badge} size="sm" type=${isReady(t) ? 'brandNeutral' : m[1]} title=${t.mrTarget || ''}>${isReady(t) ? 'можно влить' : m[0]}</${F.Badge}>`;
+        return link ? html`<a href=${link} target="_blank" rel="noopener" class="sa-badgelink">${b}</a>` : b;
+      } },
       { key: 'paris', title: 'PARIS', width: 86, render: function (t) { return isTrue(t.paris) ? html`<${F.Badge} size="sm" type="brand">PARIS2027</${F.Badge}>` : html`<span class="sa-empty">—</span>`; } },
       { key: 'comments', title: '', width: 124, render: function (t) {
         var n = commentsBy[t.key] || 0;
@@ -383,6 +512,7 @@
         ${sel('env', 'Где', ['Dev', 'RC', 'PROD', '—'])}
         ${sel('test', 'Тест', ['skip_qa', 'testing', 'протестировано', '—'])}
         ${sel('epic', 'Эпик', uniq(tasks, 'epic'))}
+        ${sel('mr', 'MR', ['влито', 'ревью', 'можно вливать', 'нет MR'])}
       </div>
       <div class="sa-chips">
         ${chip('canTest', 'Можно тестировать')}
@@ -401,7 +531,7 @@
   }
 
   // ---------- приложение ----------
-  var EMPTY_F = { q: '', status: ALL, type: ALL, platform: ALL, env: ALL, test: ALL, epic: ALL, bucket: '', paris: false, canTest: false, hideDone: false };
+  var EMPTY_F = { q: '', status: ALL, type: ALL, platform: ALL, env: ALL, test: ALL, epic: ALL, mr: ALL, bucket: '', paris: false, canTest: false, hideDone: false };
 
   function App() {
     var saved = null;
@@ -442,6 +572,19 @@
       return function () { clearTimeout(id); };
     }, [toast]);
 
+    var _ep = useState(+(localStorage.getItem('sa-epic') || 0)), epicSel = _ep[0], setEpicSel = _ep[1];
+    var epicsList = useMemo(function () { return data ? parseEpics(data.meta || {}) : []; }, [data]);
+    var rootIid = (epicsList.filter(function (e) { return !e.parents.length; })[0] || { iid: 451 }).iid;
+    var sel = epicSel && epicsList.some(function (e) { return e.iid === epicSel; }) ? epicSel : rootIid;
+    function inEpic(t, iid) {
+      var i = epicIid(t), e = epicsList.filter(function (x) { return x.iid === i; })[0];
+      return i === iid || !!(e && e.parents.indexOf(iid) >= 0);
+    }
+    var scoped = useMemo(function () {
+      if (!data) return [];
+      return sel === rootIid ? data.tasks : data.tasks.filter(function (t) { return inEpic(t, sel); });
+    }, [data, sel]);
+
     if (!auth) return html`<${Login} onAuth=${setAuth} />`;
 
     function logout() { localStorage.removeItem(AUTH_KEY); setAuth(null); setData(null); }
@@ -472,7 +615,20 @@
       });
     }
 
-    var base = data ? baseline(data.history) : null;
+    var base0 = data ? baseline(data.history) : null;
+    var base = null;
+    if (base0 && base0.data) {
+      var bd = base0.data[String(sel)] || (sel === rootIid && base0.data['Всего'] ? base0.data : null);
+      if (bd) base = { date: base0.date, data: bd };
+    }
+    var selEpic = epicsList.filter(function (e) { return e.iid === sel; })[0] || { iid: sel, title: 'ai-superapp', parents: [] };
+    var epicInfo = { iid: sel, title: selEpic.parents.length ? selEpic.title : 'ai-superapp', subs: epicsList.filter(function (e) { return e.parents.indexOf(sel) >= 0; }).length };
+    var epicOptions = epicsList.map(function (e) {
+      var n = data ? data.tasks.filter(function (t) { return inEpic(t, e.iid); }).length : 0;
+      var pad = e.parents.length ? ' '.repeat(e.parents.length - 1) + '└ ' : '';
+      return { value: String(e.iid), label: pad + '&' + e.iid + ' ' + (e.parents.length ? e.title : 'Все задачи ai-superapp') + ' · ' + n + (e.state === 'closed' ? ' · закрыт' : '') };
+    });
+    function pickEpic(v) { setEpicSel(+v); localStorage.setItem('sa-epic', v); setFilters(EMPTY_F); }
     return html`<div class="sa-app">
       <header class="sa-top">
         <div class="sa-top__brand"><span class="sa-dot"></span><span class="footnoteSemibold">ai-superapp</span><span class="footnote sa-muted">дашборд разработки</span></div>
@@ -488,12 +644,18 @@
         ${err ? html`<${F.InlineNotification} type="danger">${err}</${F.InlineNotification}>` : null}
         ${!data ? html`<div class="sa-loading"><${F.Spinner} size=${32} /><span class="footnote sa-muted">Загружаю данные из таблицы…</span></div>` : html`
           ${!data.tasks.length ? html`<${F.InlineNotification} type="alert" title="Таблица пустая">Бот ещё не выгружал задачи из GitLab.</${F.InlineNotification}>` : null}
-          <${Overview} tasks=${data.tasks} base=${base} meta=${data.meta || {}} onQuick=${quick} />
-          <${Tasks} tasks=${data.tasks} comments=${data.comments} filters=${filters} setFilters=${setFilters}
+          ${epicOptions.length ? html`<div class="sa-epicbar">
+            <span class="footnoteMedium sa-muted">Эпик</span>
+            <div class="sa-epicbar__select"><${F.Select} size="md" options=${epicOptions} value=${String(sel)} onChange=${pickEpic} maxHeight=${420} aria-label="Эпик" /></div>
+            <a class="sa-link footnote" href=${epicUrl(sel)} target="_blank" rel="noopener">Открыть в GitLab</a>
+          </div>` : null}
+          <${Overview} tasks=${scoped} base=${base} meta=${data.meta || {}} epic=${epicInfo} onQuick=${quick} />
+          <${Merged} tasks=${scoped} base=${base} />
+          <${Tasks} tasks=${scoped} comments=${data.comments} filters=${filters} setFilters=${setFilters}
             onReset=${function () { setFilters(EMPTY_F); }} onOpen=${setOpen} onCheck=${onCheck} />
         `}
       </main>
-      <footer class="sa-footer captionSm sa-muted">Данные: GitLab → бот → Google Sheet. Статусы считаются по лейблам задач. Комментарии и чекбоксы «Протестировано» пишутся в таблицу.</footer>
+      <footer class="sa-footer captionSm sa-muted">Данные: GitLab → бот → Google Sheet. Статусы — по лейблам задач, «Влито» — по связанным MR. Комментарии и чекбоксы «Протестировано» пишутся в таблицу.</footer>
       ${open ? html`<${CommentsModal} task=${open} comments=${data.comments} onClose=${function () { setOpen(null); }} onSend=${sendComment} />` : null}
       ${toast ? html`<div class="sa-toast"><${F.Notification} platform="web" type=${toast.type} title=${toast.text} onClose=${function () { setToast(null); }} /></div>` : null}
     </div>`;

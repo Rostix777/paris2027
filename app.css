@@ -112,3 +112,20 @@ h1, h2, h3, p { margin: 0; }
   .sa-kpis { grid-template-columns: 1fr; }
   .sa-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- эпик и «влито» ---------- */
+.sa-epicbar { display: flex; align-items: center; gap: var(--spacer12); flex-wrap: wrap; margin-bottom: calc(-1 * var(--spacer16)); }
+.sa-epicbar__select { width: 520px; max-width: 100%; }
+.sa-merged { display: flex; flex-direction: column; gap: var(--spacer16); }
+.sa-lead2 { max-width: 1100px; }
+.sa-merged__grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: var(--spacer16); align-items: start; }
+.sa-where { padding: var(--spacer24); display: flex; flex-direction: column; gap: var(--spacer12); }
+.sa-where__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sa-where__list li { display: flex; align-items: baseline; gap: var(--spacer4); padding: var(--spacer8) 0; border-bottom: 1px solid var(--bgBorder); }
+.sa-where__list li b { margin-left: auto; }
+.sa-details { padding: 0; }
+.sa-details summary { cursor: pointer; padding: var(--spacer16) var(--spacer20); color: var(--textPrimary); }
+.sa-tasklist { list-style: none; margin: 0; padding: 0 var(--spacer20) var(--spacer16); display: flex; flex-direction: column; gap: var(--spacer8); }
+.sa-tasklist li { display: flex; flex-wrap: wrap; gap: var(--spacer8); align-items: baseline; }
+.sa-badgelink { text-decoration: none; }
+@media (max-width: 1100px) { .sa-merged__grid { grid-template-columns: 1fr; } }
